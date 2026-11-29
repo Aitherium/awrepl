@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.3] - 2026-11-29
+
+### Added
+
+- **awrepl**: each worker caps its own address space (`RLIMIT_AS`, default 4096 MiB,
+  `AWREPL_WORKER_MAX_AS_MB`, 0 disables). A runaway allocation is now a `MemoryError`
+  the session reports, not a kernel OOM kill of the host process.
+
 ## [0.1.2] - 2026-11-24
 
 ### Added

@@ -6,9 +6,55 @@ It maintains a single persistent namespace across multiple execute() calls.
 """
 
 import json
+import os
 import sys
 import traceback
-from typing import Any, Dict
+from typing import Any, Dict, Optional
+
+#: Address-space cap per worker, in MiB (0 disables). #19589: one worker of the awsh
+#: daemon grew to 8.4G anon-rss, filled system.slice and got the whole daemon restarted.
+#: Under RLIMIT_AS a runaway allocation raises MemoryError inside execute() -- reported
+#: to the session like any exception -- instead of drawing the kernel OOM killer.
+MAX_AS_ENV = "AWREPL_WORKER_MAX_AS_MB"
+DEFAULT_MAX_AS_MB = 4096
+
+
+def apply_memory_limit(env: Optional[Dict[str, str]] = None) -> Optional[int]:
+    """Lower this process's RLIMIT_AS soft limit to ``AWREPL_WORKER_MAX_AS_MB``.
+
+    Never raises a limit that is already lower, and never touches the hard limit.
+
+    Args:
+        env: environment to read (default ``os.environ``).
+
+    Returns:
+        The soft limit in effect afterwards, in bytes; None when disabled, invalid,
+        or the platform has no ``resource`` module (Windows).
+    """
+    raw = (env if env is not None else os.environ).get(MAX_AS_ENV, "")
+    try:
+        mb = int(raw) if raw.strip() else DEFAULT_MAX_AS_MB
+    except ValueError:
+        sys.stderr.write(f"awrepl worker: ignoring {MAX_AS_ENV}={raw!r} (not an int)\n")
+        return None
+    if mb <= 0:
+        return None
+    try:
+        import resource
+    except ImportError:
+        return None
+    want = mb << 20
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    if hard != resource.RLIM_INFINITY:
+        want = min(want, hard)
+    if soft != resource.RLIM_INFINITY and soft <= want:
+        return soft
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (want, hard))
+    except (ValueError, OSError) as exc:
+        sys.stderr.write(f"awrepl worker: could not set RLIMIT_AS: {exc}\n")
+        return None
+    return want
 
 
 class PersistentNamespace:
@@ -158,6 +204,7 @@ class PersistentNamespace:
 
 def main() -> None:
     """Main worker loop: read JSON commands, execute, return results."""
+    apply_memory_limit()
     ns = PersistentNamespace()
 
     try:
