@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0] - 2026-12-08
+
+### Added
+
+- **CLI `--version` / `-V` flag**: `awrepl --version` and `python -m awrepl --version`
+  print `awrepl <version>` and exit cleanly with code 0.
+- **CLI unit tests (`tests/test_cli.py`)**: automated coverage for `--version`, `-V`,
+  `--self-test`, `run` (plain and `--json`), and version-sync verification between
+  `awrepl.__version__` and package metadata.
+- **GitHub Actions CI (`.github/workflows/ci.yml`)**: cross-platform test matrix on
+  `ubuntu-latest` (Python 3.10, 3.12) and `windows-latest` (Python 3.12), plus wheel/sdist
+  build and moat-boundary verification.
+
+### Changed
+
+- Synchronized `awrepl.__version__` with `pyproject.toml` at `1.0.0` for GA promotion
+  into `awnix-base`.
+
 ## [0.1.3] - 2026-11-29
 
 ### Added

@@ -6,12 +6,15 @@ Provides:
   - awrepl serve                      # Start interactive session
   - awrepl --session ID run "code"   # Use specific session from pool
   - awrepl --self-test               # Verify the REPL contract
+  - awrepl --version                 # Print version and exit
 """
 
 import argparse
 import json
 import sys
+from typing import Optional, Sequence
 
+from . import __version__
 from .pool import SessionPool
 from .session import ReplSession
 
@@ -231,7 +234,7 @@ def cmd_self_test(args: argparse.Namespace) -> int:
         return 1
 
 
-def main() -> int:
+def main(argv: Optional[Sequence[str]] = None) -> int:
     """Main CLI entry point."""
     # GENERATED doctor intercept (gen_aw_doctor.py) -- do not edit
     _dv = locals().get("argv")
@@ -251,6 +254,12 @@ def main() -> int:
         description="awrepl - A REPL an agent can actually use"
     )
 
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"awrepl {__version__}",
+    )
     parser.add_argument("--session", help="Session ID (for pool-based calls)")
     parser.add_argument("--json", action="store_true", help="Output as JSON")
     parser.add_argument("--traceback", action="store_true", help="Show full traceback")
@@ -263,7 +272,7 @@ def main() -> int:
 
     subparsers.add_parser("serve", help="Interactive REPL")
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.self_test:
         return cmd_self_test(args)
