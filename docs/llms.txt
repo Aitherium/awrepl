@@ -22,7 +22,7 @@ Give an agent a live session it can keep poking at, so the next question is aske
 
 - [awprism](https://aitherium.github.io/awprism/) — Turn a failure into ranked hypotheses — and say what would confirm each one.
 - [awdk](https://aitherium.github.io/awdk/) — Build AI agent fleets — 3 lines, any backend, local or cloud.
-- [awnix](https://aitherium.github.io/awnix/) — A Linux you can hand to an agent — immutable base, capabilities included.
+- [awnix](https://aitherium.github.io/awnix/) — A Linux you can hand to an agent — immutable x86_64 & ARM64 (aarch64) base, capabilities included.
 - [awembed](https://aitherium.github.io/awembed/) — Train an embedding model that knows your corpus, and prove it beats the big one.
 
 ## Where it lives
