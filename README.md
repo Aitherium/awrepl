@@ -317,6 +317,10 @@ Cuts through the memory layer. What you ask is what you get.
 
 **No remote execution:** This is a local subprocess REPL. For distributed execution, wrap it in an HTTP service or use it alongside a message queue.
 
+## Licence
+
+MIT + NO CLAUDE License (MITNC-1.0) (`LicenseRef-MITNC-1.0`). See `LICENSE`.
+
 ---
 
 <!-- aither-ecosystem:start GENERATED from the ecosystem registry. Edits here are overwritten; change the registry instead. -->
