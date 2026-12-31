@@ -68,7 +68,7 @@ class PersistentNamespace:
         self, code: str, timeout_ms: int, max_output_bytes: int
     ) -> Dict[str, Any]:
         """Execute code and return result as dict."""
-        result = {
+        result: Dict[str, Any] = {
             "stdout": "",
             "stderr": "",
             "value": None,
@@ -78,56 +78,73 @@ class PersistentNamespace:
             "truncated_bytes": 0,
         }
 
+        import io
+
+        old_stdout = sys.stdout
+        old_stderr = sys.stderr
+        stdout_capture = io.StringIO()
+        stderr_capture = io.StringIO()
+
         try:
-            # Capture output by redirecting stdout/stderr
-            import io
+            sys.stdout = stdout_capture
+            sys.stderr = stderr_capture
 
-            old_stdout = sys.stdout
-            old_stderr = sys.stderr
-            stdout_capture = io.StringIO()
-            stderr_capture = io.StringIO()
-
+            # Compile as bare expression first; only fall back to exec on compile-time
+            # SyntaxError so a runtime SyntaxError inside eval() never executes code twice.
+            is_eval = True
             try:
-                sys.stdout = stdout_capture
-                sys.stderr = stderr_capture
+                compiled = compile(code, "<string>", "eval")
+            except SyntaxError:
+                is_eval = False
+                compiled = compile(code, "<string>", "exec")
 
-                # Try to compile as eval (for bare expressions like "42")
-                # If that fails, compile as exec (for statements)
+            if is_eval:
+                last_value = eval(compiled, self.namespace)
                 try:
-                    compiled = compile(code, "<string>", "eval")
-                    last_value = eval(compiled, self.namespace)
                     result["value"] = repr(last_value)[:1000]
-                except SyntaxError:
-                    # Not a bare expression, execute as statement
-                    compiled = compile(code, "<string>", "exec")
-                    exec(compiled, self.namespace)
-
-            finally:
-                sys.stdout = old_stdout
-                sys.stderr = old_stderr
-
-            # Capture output
-            captured_stdout = stdout_capture.getvalue()
-            captured_stderr = stderr_capture.getvalue()
-
-            # Truncate if needed
-            total_output = captured_stdout + captured_stderr
-            if len(total_output) > max_output_bytes:
-                truncated_bytes = len(total_output) - max_output_bytes
-                result["stdout"] = captured_stdout[: max_output_bytes // 2]
-                result["stderr"] = captured_stderr[: max_output_bytes // 2]
-                result["truncated"] = True
-                result["truncated_bytes"] = truncated_bytes
+                except Exception:
+                    result["value"] = f"<{type(last_value).__name__}: repr failed>"
             else:
-                result["stdout"] = captured_stdout
-                result["stderr"] = captured_stderr
+                exec(compiled, self.namespace)
 
         except SyntaxError as e:
             result["exception"] = f"SyntaxError: {e.msg}"
             result["traceback"] = traceback.format_exc()
+        except SystemExit as e:
+            result["exception"] = f"SystemExit: {e.code}"
+            result["traceback"] = traceback.format_exc()
         except Exception as e:
             result["exception"] = f"{type(e).__name__}: {str(e)}"
             result["traceback"] = traceback.format_exc()
+        finally:
+            sys.stdout = old_stdout
+            sys.stderr = old_stderr
+
+        # Always collect captured output (even when user code raised an exception)
+        captured_stdout = stdout_capture.getvalue()
+        captured_stderr = stderr_capture.getvalue()
+
+        budget = max(0, int(max_output_bytes))
+        total_len = len(captured_stdout) + len(captured_stderr)
+        if total_len > budget:
+            if len(captured_stderr) <= budget // 2:
+                err_limit = len(captured_stderr)
+                out_limit = budget - err_limit
+            elif len(captured_stdout) <= budget // 2:
+                out_limit = len(captured_stdout)
+                err_limit = budget - out_limit
+            else:
+                out_limit = budget - (budget // 2)
+                err_limit = budget // 2
+            kept_stdout = captured_stdout[:out_limit]
+            kept_stderr = captured_stderr[:err_limit]
+            result["stdout"] = kept_stdout
+            result["stderr"] = kept_stderr
+            result["truncated"] = True
+            result["truncated_bytes"] = total_len - (len(kept_stdout) + len(kept_stderr))
+        else:
+            result["stdout"] = captured_stdout
+            result["stderr"] = captured_stderr
 
         return result
 
@@ -173,10 +190,14 @@ class PersistentNamespace:
             return {"error": f"Variable '{name}' not found"}
 
         value = self.namespace[name]
-        info = {
+        try:
+            val_repr = repr(value)[:500]
+        except Exception:
+            val_repr = "<repr failed>"
+        info: Dict[str, Any] = {
             "name": name,
             "type": type(value).__name__,
-            "repr": repr(value)[:500],
+            "repr": val_repr,
         }
 
         try:

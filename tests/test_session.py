@@ -386,3 +386,56 @@ class TestExecResult:
         assert result.exception is not None
         assert "ValueError" in result.exception
         session.close()
+
+
+class TestWorkerHardening:
+    """Regression tests for output preservation, truncation math, SystemExit, and CLI."""
+
+    def test_stdout_preserved_when_exception_raised(self):
+        with ReplSession("stdout-exc") as session:
+            result = session.execute("print('before crash')\n1 / 0")
+            assert "before crash" in result.stdout
+            assert "ZeroDivisionError" in (result.exception or "")
+
+    def test_runtime_syntax_error_does_not_execute_expression_twice(self):
+        with ReplSession("single-exec") as session:
+            session.execute("calls = []")
+            result = session.execute("calls.append(1) or compile('(', 'x', 'eval')")
+            assert "SyntaxError" in (result.exception or "")
+            count = session.execute("len(calls)")
+            assert count.value == "1"
+
+    def test_truncation_uses_full_budget_and_exact_dropped_count(self):
+        with ReplSession("trunc-exact", max_output_bytes=100) as session:
+            result = session.execute("print('a' * 149, end='')")
+            assert result.truncated is True
+            assert len(result.stdout) == 100
+            assert result.stderr == ""
+            assert result.truncated_bytes == 49
+
+    def test_system_exit_keeps_session_and_namespace_alive(self):
+        with ReplSession("sysexit") as session:
+            session.execute("saved = 99")
+            r = session.execute("import sys; sys.exit(2)")
+            assert "SystemExit" in (r.exception or "")
+            after = session.execute("saved")
+            assert after.value == "99"
+
+    def test_inspect_survives_broken_repr(self):
+        with ReplSession("bad-repr") as session:
+            session.execute(
+                "class Bad:\n    def __repr__(self):\n        raise RuntimeError('nope')\nb = Bad()"
+            )
+            info = session.inspect("b")
+            assert info["name"] == "b"
+            assert "repr failed" in info["repr"]
+
+    def test_cli_eval_alias_and_json(self, capsys):
+        import json
+
+        from awrepl.cli import main
+
+        rc = main(["--json", "eval", "21 * 2"])
+        assert rc == 0
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["value"] == "42"

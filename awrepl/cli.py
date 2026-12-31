@@ -231,7 +231,7 @@ def cmd_self_test(args: argparse.Namespace) -> int:
         return 1
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Main CLI entry point."""
     # GENERATED doctor intercept (gen_aw_doctor.py) -- do not edit
     _dv = locals().get("argv")
@@ -247,10 +247,13 @@ def main() -> int:
         _sv = locals().get("argv")
         if _aw_state.cli_banner(_sv if _sv is not None else __import__("sys").argv[1:]):
             return 0
-    parser = argparse.ArgumentParser(
-        description="awrepl - A REPL an agent can actually use"
-    )
+    from . import __version__
 
+    parser = argparse.ArgumentParser(
+        prog="awrepl",
+        description="awrepl - A REPL an agent can actually use",
+    )
+    parser.add_argument("--version", action="version", version=f"awrepl {__version__}")
     parser.add_argument("--session", help="Session ID (for pool-based calls)")
     parser.add_argument("--json", action="store_true", help="Output as JSON")
     parser.add_argument("--traceback", action="store_true", help="Show full traceback")
@@ -258,12 +261,12 @@ def main() -> int:
 
     subparsers = parser.add_subparsers(dest="command")
 
-    run_parser = subparsers.add_parser("run", help="Execute code once")
+    run_parser = subparsers.add_parser("run", aliases=["eval"], help="Execute code once")
     run_parser.add_argument("code", help="Python code to execute")
 
     subparsers.add_parser("serve", help="Interactive REPL")
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.self_test:
         return cmd_self_test(args)
@@ -271,7 +274,7 @@ def main() -> int:
     pool = SessionPool()
 
     try:
-        if args.command == "run":
+        if args.command in ("run", "eval"):
             return cmd_run(args, pool)
         elif args.command == "serve":
             return cmd_serve(args, pool)
