@@ -99,6 +99,8 @@ class ReplSession:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
         )
         if self._process.stdin is None or self._process.stdout is None:
@@ -108,6 +110,11 @@ class ReplSession:
         self._lines = queue.Queue()
         threading.Thread(target=self._pump, args=(self._process.stdout, self._lines),
                          name="awrepl-%s" % self.session_id, daemon=True).start()
+        if self._process.stderr is not None:
+            # Drain worker stderr so C-extension / runtime warnings never fill the
+            # 64 KiB OS pipe buffer and deadlock the worker subprocess.
+            threading.Thread(target=self._drain, args=(self._process.stderr,),
+                             name="awrepl-err-%s" % self.session_id, daemon=True).start()
 
     @staticmethod
     def _pump(stream: Any, lines: "queue.Queue[Optional[str]]") -> None:
@@ -117,6 +124,21 @@ class ReplSession:
         except (OSError, ValueError):
             pass
         lines.put(None)  # EOF: the worker exited
+
+    @staticmethod
+    def _drain(stream: Any) -> None:
+        try:
+            for _ in iter(stream.readline, ""):
+                pass
+        except (OSError, ValueError):
+            pass
+
+    @staticmethod
+    def _close_pipes(proc: Any) -> None:
+        for pipe in (getattr(proc, "stdin", None), getattr(proc, "stdout", None), getattr(proc, "stderr", None)):
+            if pipe is not None:
+                with contextlib.suppress(OSError, ValueError):
+                    pipe.close()
 
     def _read_line(self, timeout_s: Optional[float]) -> str:
         """The worker's next reply line; '' when it exited; TimeoutError past the deadline."""
@@ -135,6 +157,7 @@ class ReplSession:
         proc.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=5)
+        self._close_pipes(proc)
         self.restarts += 1
         self._start_worker()
         if self._closed:
@@ -144,6 +167,7 @@ class ReplSession:
             if stranded is not None:
                 with contextlib.suppress(OSError):
                     stranded.terminate()
+                self._close_pipes(stranded)
             raise RuntimeError(f"Session {self.session_id} worker is dead")
 
     def _transition_begin(self, code: str) -> Optional[Tuple[Any, str, Dict[str, str], Any]]:
@@ -460,6 +484,7 @@ class ReplSession:
                 with contextlib.suppress(OSError):
                     proc.kill()
                     proc.wait(timeout=2)  # reap; kill() alone leaves a zombie
+        self._close_pipes(proc)
 
     def __enter__(self) -> "ReplSession":
         """Context manager entry."""
